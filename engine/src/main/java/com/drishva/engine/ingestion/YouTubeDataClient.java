@@ -2,15 +2,16 @@ package com.drishva.engine.ingestion;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriBuilder;
 
 /**
  * Thin client over the YouTube Data API v3 (channels, playlistItems, videos).
@@ -35,7 +36,14 @@ public class YouTubeDataClient {
 
     /** The authorized user's own channel (id, title, uploads playlist). Empty if no channel. */
     public Optional<ChannelInfo> getMyChannel(String accessToken) {
-        JsonNode root = get("/channels?part=snippet,contentDetails,statistics&mine=true", accessToken);
+        JsonNode root =
+                get(
+                        b ->
+                                b.path("/channels")
+                                        .queryParam("part", "snippet,contentDetails,statistics")
+                                        .queryParam("mine", "true")
+                                        .build(),
+                        accessToken);
         JsonNode items = root.path("items");
         if (!items.isArray() || items.isEmpty()) {
             return Optional.empty();
@@ -52,13 +60,20 @@ public class YouTubeDataClient {
         List<String> ids = new ArrayList<>();
         String pageToken = null;
         do {
-            String uri =
-                    "/playlistItems?part=contentDetails&maxResults="
-                            + PAGE_SIZE
-                            + "&playlistId="
-                            + enc(uploadsPlaylistId)
-                            + (pageToken != null ? "&pageToken=" + enc(pageToken) : "");
-            JsonNode root = get(uri, accessToken);
+            final String token = pageToken;
+            JsonNode root =
+                    get(
+                            b -> {
+                                b.path("/playlistItems")
+                                        .queryParam("part", "contentDetails")
+                                        .queryParam("maxResults", PAGE_SIZE)
+                                        .queryParam("playlistId", uploadsPlaylistId);
+                                if (token != null) {
+                                    b.queryParam("pageToken", token);
+                                }
+                                return b.build();
+                            },
+                            accessToken);
             for (JsonNode item : root.path("items")) {
                 String videoId = item.path("contentDetails").path("videoId").asText(null);
                 if (videoId != null) {
@@ -78,12 +93,16 @@ public class YouTubeDataClient {
         List<VideoInfo> out = new ArrayList<>();
         for (int i = 0; i < ids.size(); i += PAGE_SIZE) {
             List<String> batch = ids.subList(i, Math.min(i + PAGE_SIZE, ids.size()));
-            String uri =
-                    "/videos?part=snippet,contentDetails,statistics&maxResults="
-                            + PAGE_SIZE
-                            + "&id="
-                            + enc(String.join(",", batch));
-            JsonNode root = get(uri, accessToken);
+            String idParam = String.join(",", batch);
+            JsonNode root =
+                    get(
+                            b ->
+                                    b.path("/videos")
+                                            .queryParam("part", "snippet,contentDetails,statistics")
+                                            .queryParam("maxResults", PAGE_SIZE)
+                                            .queryParam("id", idParam)
+                                            .build(),
+                            accessToken);
             for (JsonNode item : root.path("items")) {
                 out.add(parseVideo(item));
             }
@@ -91,18 +110,18 @@ public class YouTubeDataClient {
         return out;
     }
 
-    private JsonNode get(String uri, String accessToken) {
+    private JsonNode get(Function<UriBuilder, URI> uriFunction, String accessToken) {
         try {
             String body =
                     restClient
                             .get()
-                            .uri(uri)
+                            .uri(uriFunction)
                             .header("Authorization", "Bearer " + accessToken)
                             .retrieve()
                             .body(String.class);
             return mapper.readTree(body);
         } catch (Exception e) {
-            throw new YouTubeApiException("YouTube Data API call failed: " + uri, e);
+            throw new YouTubeApiException("YouTube Data API call failed", e);
         }
     }
 
@@ -144,10 +163,6 @@ public class YouTubeDataClient {
     private static String textOrNull(JsonNode node, String field) {
         JsonNode v = node.path(field);
         return v.isMissingNode() || v.isNull() ? null : v.asText();
-    }
-
-    private static String enc(String s) {
-        return URLEncoder.encode(s, StandardCharsets.UTF_8);
     }
 
     public record ChannelInfo(String channelId, String title, String uploadsPlaylistId) {}
