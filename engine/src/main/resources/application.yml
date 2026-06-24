@@ -51,9 +51,22 @@ management:
       show-details: when_authorized
 
 drishva:
-  # LLM provider is swappable behind the LlmClient port. 'noop' boots without external keys.
+  # LLM provider is swappable behind the LlmClient port. 'noop' boots without external keys;
+  # 'gemini' uses Google's Generative Language API.
   llm:
     provider: ${LLM_PROVIDER:noop}
+    nvidia:
+      api-key: ${NVIDIA_API_KEY:}
+      base-url: ${NVIDIA_BASE_URL:https://integrate.api.nvidia.com/v1}
+      model: ${NVIDIA_MODEL:meta/llama-3.3-70b-instruct}
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-2.0-flash}
+  taxonomy:
+    # Theme tags below this confidence are dropped before feeding correlations.
+    min-confidence: ${TAXONOMY_MIN_CONFIDENCE:0.5}
+    # Videos classified per LLM call (1 request per batch) to cut latency/quota at scale.
+    batch-size: ${TAXONOMY_BATCH_SIZE:20}
   workflow:
     poll-ms: ${WORKFLOW_POLL_MS:5000}
     batch-size: ${WORKFLOW_BATCH_SIZE:5}
