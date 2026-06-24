@@ -40,6 +40,7 @@ public class SecurityConfig {
                                                 "/error",
                                                 "/api/ping",
                                                 "/api/auth/me",
+                                                "/api/ingestion/status",
                                                 "/actuator/**",
                                                 "/oauth2/**",
                                                 "/login/**")

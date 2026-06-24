@@ -23,3 +23,10 @@ engine/target/
 web/node_modules/
 web/.next/
 web/out/
+
+# Local-only docker overrides (e.g. remap ports around a host Postgres)
+docker-compose.override.yml
+
+# Local-only secret-bearing run scripts
+engine/run-local.cmd
+engine/.env
