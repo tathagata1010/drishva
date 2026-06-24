@@ -43,6 +43,21 @@ class TaxonomyServiceTest {
     }
 
     @Test
+    void parsesBatchKeyedByIndex() throws Exception {
+        String json =
+                """
+                {"videos":[
+                  {"index":1,"themes":[{"label":"Investing","confidence":0.9}]},
+                  {"index":2,"themes":[{"label":"money psychology","confidence":0.7}]}
+                ]}
+                """;
+        var byIndex = TaxonomyService.parseBatch(json, mapper);
+        assertEquals(2, byIndex.size());
+        assertEquals("investing", byIndex.get(1).get(0).label());
+        assertEquals("money psychology", byIndex.get(2).get(0).label());
+    }
+
+    @Test
     void slugifyNormalizes() {
         assertEquals("career-growth", TaxonomyService.slugify("Career Growth"));
         assertEquals("salary-progression", TaxonomyService.slugify("  Salary   Progression!  "));
