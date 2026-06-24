@@ -5,6 +5,11 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/drishva}
     username: ${DB_USER:drishva}
     password: ${DB_PASSWORD:drishva}
+    hikari:
+      # Keep pooled connections healthy (recycle before server-side timeouts, validate liveness).
+      max-lifetime: 600000
+      keepalive-time: 120000
+      connection-timeout: 30000
   jpa:
     # Schema is owned by Flyway. Hibernate only maps — never generates or validates DDL.
     hibernate:
@@ -51,6 +56,14 @@ drishva:
     provider: ${LLM_PROVIDER:noop}
   workflow:
     poll-ms: ${WORKFLOW_POLL_MS:5000}
+    batch-size: ${WORKFLOW_BATCH_SIZE:5}
+    max-attempts: ${WORKFLOW_MAX_ATTEMPTS:5}
+    backoff-seconds: ${WORKFLOW_BACKOFF_SECONDS:30}
+  ingestion:
+    # Cap on videos pulled per channel, to keep YouTube API quota predictable.
+    max-videos: ${INGESTION_MAX_VIDEOS:200}
+    # Analytics lookback window (days) for per-video metrics.
+    analytics-lookback-days: ${INGESTION_ANALYTICS_LOOKBACK_DAYS:365}
   web:
     # Where the engine redirects the browser after a successful Google sign-in.
     frontend-url: ${FRONTEND_URL:http://localhost:3000}

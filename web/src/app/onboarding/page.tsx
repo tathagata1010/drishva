@@ -9,8 +9,19 @@ type Session =
   | { authenticated: false }
   | { authenticated: true; email?: string; name?: string };
 
+type Status =
+  | { authenticated: boolean; connected: false }
+  | {
+      authenticated: boolean;
+      connected: true;
+      channelTitle: string;
+      channelId: string;
+      videoCount: number;
+    };
+
 export default function Onboarding() {
   const [session, setSession] = useState<Session | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -19,6 +30,27 @@ export default function Onboarding() {
       .then((data: Session) => setSession(data))
       .catch(() => setError(true));
   }, []);
+
+  // Poll ingestion status while the channel + videos are pulled in the background.
+  useEffect(() => {
+    let active = true;
+    const tick = () => {
+      fetch(`${ENGINE_URL}/api/ingestion/status`, { credentials: "include" })
+        .then((res) => res.json())
+        .then((data: Status) => {
+          if (active) setStatus(data);
+        })
+        .catch(() => {});
+    };
+    tick();
+    const id = setInterval(tick, 3000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  const connected = status !== null && "connected" in status && status.connected;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center px-6 text-center">
@@ -38,14 +70,27 @@ export default function Onboarding() {
         <>
           <p className="mt-4 text-lg text-[var(--muted)]">
             Signed in as{" "}
-            <span className="text-[var(--foreground)]">
-              {session.name ?? session.email}
-            </span>
-            .
+            <span className="text-[var(--foreground)]">{session.name ?? session.email}</span>.
           </p>
-          <p className="mt-2 text-[var(--muted)]">
-            We&apos;re pulling your videos and analytics to build your first diagnosis.
-          </p>
+
+          {connected ? (
+            <div className="mt-6 rounded-xl border border-[var(--border)] bg-[#101015] p-6">
+              <p className="text-sm uppercase tracking-wider text-[var(--muted)]">Ingesting</p>
+              <p className="mt-1 text-2xl font-semibold">
+                {(status as { channelTitle: string }).channelTitle || "Your channel"}
+              </p>
+              <p className="mt-2 text-[var(--accent-2)]">
+                {(status as { videoCount: number }).videoCount} videos imported
+              </p>
+              <p className="mt-3 text-sm text-[var(--muted)]">
+                We&apos;re pulling your videos and analytics to build your first diagnosis…
+              </p>
+            </div>
+          ) : (
+            <p className="mt-4 text-[var(--muted)]">
+              Connecting your channel and importing your videos…
+            </p>
+          )}
         </>
       )}
 
