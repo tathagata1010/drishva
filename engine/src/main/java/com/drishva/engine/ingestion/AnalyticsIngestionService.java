@@ -1,6 +1,8 @@
 package com.drishva.engine.ingestion;
 
 import com.drishva.engine.auth.GoogleTokenService;
+import com.drishva.engine.workflow.JobService;
+import com.drishva.engine.workflow.JobType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -17,8 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Imports per-video performance metrics (views, watch time, average view %, subscribers) from the
  * YouTube Analytics API into {@code video_stats}.
  *
- * <p>Runs after video metadata is ingested (IMPORT_VIDEOS → IMPORT_ANALYTICS). Idempotent: keeps one
- * latest stats row per video.
+ * <p>Runs after video metadata is ingested (IMPORT_VIDEOS → IMPORT_ANALYTICS), and enqueues theme
+ * classification on completion. Idempotent: keeps one latest stats row per video.
  */
 @Service
 public class AnalyticsIngestionService {
@@ -29,6 +31,7 @@ public class AnalyticsIngestionService {
     private final YouTubeAnalyticsClient analyticsClient;
     private final VideoRepository videoRepository;
     private final VideoStatsRepository statsRepository;
+    private final JobService jobService;
     private final int lookbackDays;
     private final int maxVideos;
 
@@ -37,12 +40,14 @@ public class AnalyticsIngestionService {
             YouTubeAnalyticsClient analyticsClient,
             VideoRepository videoRepository,
             VideoStatsRepository statsRepository,
+            JobService jobService,
             @Value("${drishva.ingestion.analytics-lookback-days:365}") int lookbackDays,
             @Value("${drishva.ingestion.max-videos:200}") int maxVideos) {
         this.googleTokenService = googleTokenService;
         this.analyticsClient = analyticsClient;
         this.videoRepository = videoRepository;
         this.statsRepository = statsRepository;
+        this.jobService = jobService;
         this.lookbackDays = lookbackDays;
         this.maxVideos = maxVideos;
     }
@@ -65,6 +70,9 @@ public class AnalyticsIngestionService {
             updated++;
         }
         log.info("Ingested analytics for {} of {} videos (creator {})", updated, metrics.size(), creatorId);
+
+        // Next step in the workflow: classify videos into content themes.
+        jobService.enqueue(JobType.CLASSIFY_TOPICS, "{\"creatorId\":\"" + creatorId + "\"}");
     }
 
     private void upsertStats(UUID videoId, YouTubeAnalyticsClient.VideoMetrics m) {
