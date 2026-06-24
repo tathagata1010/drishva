@@ -62,6 +62,8 @@ drishva:
   ingestion:
     # Cap on videos pulled per channel, to keep YouTube API quota predictable.
     max-videos: ${INGESTION_MAX_VIDEOS:200}
+    # Analytics lookback window (days) for per-video metrics.
+    analytics-lookback-days: ${INGESTION_ANALYTICS_LOOKBACK_DAYS:365}
   web:
     # Where the engine redirects the browser after a successful Google sign-in.
     frontend-url: ${FRONTEND_URL:http://localhost:3000}
