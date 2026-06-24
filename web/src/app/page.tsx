@@ -11,6 +11,10 @@ const fadeUp = {
   }),
 };
 
+// Engine origin is env-driven so the same build runs against local + Cloud Run.
+const ENGINE_URL = process.env.NEXT_PUBLIC_ENGINE_URL ?? "http://localhost:8080";
+const CONNECT_URL = `${ENGINE_URL}/oauth2/authorization/google`;
+
 export default function Home() {
   return (
     <main className="relative mx-auto max-w-5xl px-6 pb-24">
@@ -18,7 +22,7 @@ export default function Home() {
       <nav className="flex items-center justify-between py-6">
         <span className="text-lg font-semibold tracking-tight">drishva</span>
         <a
-          href="#cta"
+          href={CONNECT_URL}
           className="rounded-full border border-[var(--border)] px-4 py-2 text-sm text-[var(--muted)] transition-colors hover:text-[var(--foreground)]"
         >
           Connect your channel
@@ -73,7 +77,7 @@ export default function Home() {
           id="cta"
         >
           <a
-            href="#"
+            href={CONNECT_URL}
             className="rounded-full bg-[var(--accent)] px-6 py-3 text-sm font-medium text-white transition-transform hover:scale-[1.03]"
           >
             Connect your channel
