@@ -41,6 +41,7 @@ public class SecurityConfig {
                                                 "/api/ping",
                                                 "/api/auth/me",
                                                 "/api/ingestion/status",
+                                                "/api/diagnosis",
                                                 "/actuator/**",
                                                 "/oauth2/**",
                                                 "/login/**")
