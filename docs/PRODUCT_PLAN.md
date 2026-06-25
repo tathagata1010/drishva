@@ -75,7 +75,7 @@ because the product is niche-specific, but because **evaluation is easier**:
 
 Candidate launch niches: **finance** or **tech** creators (high stated-vs-actual gaps, articulate,
 active on Twitter/Reddit — good for the shareable "how did you know that?" moment). The platform
-remains horizontal underneath; the niche is only a beachhead. **(Final niche: TBD — pick before V0
+remains horizontal underneath; the niche is only a beachhead. **(Final niche: TBD — pick before P0
 recruiting.)**
 
 ---
@@ -108,47 +108,57 @@ gap is impossible to compute from either alone — which is why it feels like ma
 
 ## 6. Roadmap
 
-### V0 (pre-MVP validation) — *Connect → One Report*
-The single riskiest assumption, tested before building most of the code.
+> **Full-scope product.** Drishva is built as the **complete** Creator AI OS — the entire loop
+> (research → diagnosis → ideas → titles → scripts → storyboards → thumbnails → publishing →
+> analytics → learning → autonomy). Nothing below is cut or "out of scope." The phases are a
+> **build order**, not a feature reduction: we lay the data + diagnosis foundation first because
+> every later capability depends on it, then we layer generation and autonomy on top. We sequence
+> to de-risk, not to deprioritize.
+
+### Phase 0 — *Connect → One Report* (foundation + earliest signal)
+The single riskiest assumption, validated before the upper layers are stacked on it.
 - Google OAuth + authorize
-- Async ingestion (channel + videos + core analytics)
+- Async ingestion (channel + videos + core analytics + transcripts)
+- Theme/topic taxonomy pipeline
 - Intent questionnaire
-- **Generate exactly ONE [Creator Diagnosis](CREATOR_DIAGNOSIS.md). Nothing else.**
-- No ideas. No titles. No scripts.
+- **First [Creator Diagnosis](CREATOR_DIAGNOSIS.md)** — the gap report.
 
-**Goal:** get ~20 beachhead-niche creators through this flow and answer one question — *can we
-generate one insight a creator finds genuinely valuable?* If they don't care about the report, the
-rest of the roadmap is moot. If they love it, the hardest part of the product is validated early.
+**Goal:** get ~20 beachhead creators through this flow and confirm the diagnosis lands. It's the
+load-bearing wall — everything above bolts onto it.
 
-### V1 (MVP) — *Connect → Understand → Recommend*
-- Everything in V0, hardened
+### Phase 1 — *Understand → Recommend*
+- Everything in Phase 0, hardened
 - **Hypothesis Engine** — recommendations framed as bets: claim + confidence + evidence +
   suggested test (see CREATOR_DIAGNOSIS §4). Records predictions for the Feedback Engine.
+- **Voice fingerprint** from transcripts (tone, structure, humor placement)
+- **Producer interview** (per-idea Q&A; voice-note input) grounding ideation
 - Idea + title generation grounded in the creator's own data (cite their data as evidence)
 
-> **Script generation is intentionally deprioritized / OUT of V1.** Everyone already believes AI
-> can write scripts — it's not differentiating. The hard, valuable problem is **"what should I
-> make?"**, not "write me a script." Solve Research → Insight → Recommendation and creators forgive
-> weak script generation; the reverse is not true.
-
-**Explicitly OUT of V1:** script generation, thumbnails, storyboards, competitor monitoring,
-comment analysis, trend detection, autonomous workflows, multi-provider LLM, Kafka, microservices,
-billing.
-
-### V2 — deepen intelligence
-- Script + storyboard engine (now that the core value is proven)
+### Phase 2 — *Generate the whole package*
+- Script + storyboard engine (in the creator's reverse-engineered voice)
+- Thumbnail concept generation
+- **Niche outlier detection** (decode 2x–200x videos: hooks, titles, mechanisms)
+- Competitor monitoring + competitive positioning
 - Comment analysis
-- Retention analysis
-- Competitor monitoring
-- Trend detection
-- Thumbnail concepts
+- Retention-curve analysis
+- Trend detection + trend-matched ideas
 
-### V3 — autonomous growth agent
+### Phase 3 — *Autonomous growth agent + learning loop*
 ```
 Every morning: check trends → check competitors → check my channel →
-suggest 3 videos → generate outlines → generate thumbnails → prepare publishing package
+suggest videos → generate outlines + scripts → generate thumbnails → prepare publishing package
 ```
-At this point it's less an "AI tool" and more a **YouTube growth agent**.
+- Publishing integration (draft to YouTube)
+- Post-publish outcome ingestion → **Feedback Engine** (prediction vs actual → updates
+  `creator_facts` confidence + knowledge graph)
+- Event-sourced profiles, observability, billing
+
+At this point it's not an "AI tool" — it's a **YouTube growth agent** that runs the whole channel.
+
+> **On script/thumbnail generation:** still built (full scope), but the *moat* remains
+> diagnosis-first understanding, not generation. We over-invest in attribution depth and ship
+> generation grounded in each creator's data — generation without the gap is commodity; generation
+> *driven by* the gap is the product.
 
 ---
 
@@ -184,6 +194,23 @@ Diagnosis → Hypothesis → Experiment → Measurement → Learning → New Dia
 That's not an AI writing tool — it's a **creator learning system**. See
 [CREATOR_DIAGNOSIS.md](CREATOR_DIAGNOSIS.md).
 
+### 7d. Competitive signal — script-generation agents (e.g. "Nova" on OpenClaw)
+
+A class of open-source agents now automates idea→title→script: niche outlier monitoring, transcript
+voice reverse-engineering, a producer-style interview, ranked titles, and an 80%-draft script. They
+validate our correlation thesis but optimize the **wrong end** — output volume, not understanding.
+
+**We do not pivot to script generation** (still deprioritized per §6). Two of their ideas do strengthen
+our core and are folded into the roadmap:
+
+- **Niche outlier corpus** — the missing *audience-reality* half of our gap thesis. Today the
+  diagnosis sees only the creator's own channel; outliers reveal what the algorithm rewards in their
+  niche right now. (FEATURES §4, P2.)
+- **Transcript voice fingerprint** — populates the already-scaffolded `video_embeddings` and grounds
+  authentic-sounding outputs. (FEATURES §1, P1.)
+
+The moat stays the same: **diagnosis-first understanding**, not GPT-wrapped generation.
+
 ---
 
 ## 8. Success metrics (to refine)
@@ -199,7 +226,7 @@ That's not an AI writing tool — it's a **creator learning system**. See
 
 - [ ] **Pricing** — deferred (correctly). Don't decide until ~10 creators say *"I'd be upset if
       this disappeared."* Then pricing becomes obvious. Segment 10K–100K; likely $20–100/mo.
-- [ ] **Final launch niche** — GTM-vertical decision made; pick finance vs tech before V0 recruiting.
+- [ ] **Final launch niche** — GTM-vertical decision made; pick finance vs tech before P0 recruiting.
 - [x] **Diagnosis defined** — see [CREATOR_DIAGNOSIS.md](CREATOR_DIAGNOSIS.md) (the
       cold-start "wow" is no longer an open question; it's a spec).
 - [ ] **Competitor data limits** — public-only stats (no retention/CTR for competitors); how much
@@ -207,3 +234,5 @@ That's not an AI writing tool — it's a **creator learning system**. See
 - [ ] **Attribution rigor** — how to avoid correlation-dressed-as-insight (confounders: topic,
       timing, thumbnail, algorithm). The §4 evidence requirements are the first guardrail.
 - [ ] **Transcript availability** — fallback when captions are absent.
+- [ ] **Niche outlier sourcing** — how to define a creator's niche corpus and detect outliers
+      (2x–200x) from public-only data; cost/quota of monitoring at scale.
