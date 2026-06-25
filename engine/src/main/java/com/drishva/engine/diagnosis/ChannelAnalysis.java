@@ -17,7 +17,10 @@ public record ChannelAnalysis(
         int analyzedVideos,
         boolean thinData,
         Baseline baseline,
-        List<ThemeCorrelation> themes) {
+        List<ThemeCorrelation> themes,
+        List<VideoSummary> topVideos,
+        List<VideoSummary> bottomVideos,
+        List<TitleSignal> titleSignals) {
 
     /** Channel-wide averages across every video that has analytics. */
     public record Baseline(double avgViews, double avgRetentionPct, double avgSubsGained) {}
@@ -36,4 +39,19 @@ public record ChannelAnalysis(
             double viewsLiftPct,
             double retentionLiftPct,
             double subsLiftPct) {}
+
+    /** A single notable video (best/worst performer). */
+    public record VideoSummary(String title, double views, double retentionPct) {}
+
+    /**
+     * How a title pattern (e.g. contains a question mark / number) correlates with views: average
+     * views for titles that match vs. those that don't, and the lift between them.
+     */
+    public record TitleSignal(
+            String pattern,
+            int withCount,
+            int withoutCount,
+            double avgViewsWith,
+            double avgViewsWithout,
+            double liftPct) {}
 }

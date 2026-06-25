@@ -35,7 +35,7 @@ public class ClassifyTopicsHandler implements JobHandler {
         UUID creatorId = UUID.fromString(payload.path("creatorId").asText());
         taxonomyService.classifyCreator(creatorId);
 
-        // Final step in the onboarding workflow: turn the taxonomy + analytics into a Diagnosis.
-        jobService.enqueue(JobType.GENERATE_DIAGNOSIS, "{\"creatorId\":\"" + creatorId + "\"}");
+        // Next: pull the niche/competitor signal, then turn everything into a Diagnosis.
+        jobService.enqueue(JobType.ANALYZE_NICHE, "{\"creatorId\":\"" + creatorId + "\"}");
     }
 }

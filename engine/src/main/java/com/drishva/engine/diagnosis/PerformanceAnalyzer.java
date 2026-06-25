@@ -57,7 +57,9 @@ public class PerformanceAnalyzer {
     }
 
     /** A single video's three correlated metrics. */
-    public record VideoMetric(double views, double retentionPct, double subs) {}
+    /** A single video's title plus the three correlated metrics. */
+    public record VideoMetric(
+            String title, double views, double retentionPct, double subs, Integer durationSeconds) {}
 
     @Transactional(readOnly = true)
     public ChannelAnalysis analyze(UUID creatorId) {
@@ -71,7 +73,7 @@ public class PerformanceAnalyzer {
         for (Video v : videos) {
             statsRepository
                     .findFirstByVideoIdOrderByCapturedAtDesc(v.getId())
-                    .ifPresent(s -> metricByVideo.put(v.getId(), toMetric(s)));
+                    .ifPresent(s -> metricByVideo.put(v.getId(), toMetric(v, s)));
         }
 
         List<VideoMetric> analyzed = new ArrayList<>(metricByVideo.values());
@@ -112,7 +114,15 @@ public class PerformanceAnalyzer {
 
         if (analyzed.isEmpty()) {
             return new ChannelAnalysis(
-                    channelTitle, totalVideos, 0, true, new ChannelAnalysis.Baseline(0, 0, 0), List.of());
+                    channelTitle,
+                    totalVideos,
+                    0,
+                    true,
+                    new ChannelAnalysis.Baseline(0, 0, 0),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of());
         }
 
         ChannelAnalysis.Baseline baseline =
@@ -145,17 +155,99 @@ public class PerformanceAnalyzer {
         // Most divergent themes first — the diagnosis leads with the biggest gap.
         themes.sort((a, b) -> Double.compare(Math.abs(b.viewsLiftPct()), Math.abs(a.viewsLiftPct())));
 
+        // Best/worst individual videos by views (concrete, citable examples).
+        List<VideoMetric> byViews =
+                analyzed.stream()
+                        .sorted(java.util.Comparator.comparingDouble(VideoMetric::views).reversed())
+                        .toList();
+        List<ChannelAnalysis.VideoSummary> topVideos = summaries(byViews, 5, false);
+        List<ChannelAnalysis.VideoSummary> bottomVideos = summaries(byViews, 5, true);
+
+        List<ChannelAnalysis.TitleSignal> titleSignals = titleSignals(analyzed);
+
         boolean thinData = analyzed.size() < 10 || themes.isEmpty();
         return new ChannelAnalysis(
-                channelTitle, totalVideos, analyzed.size(), thinData, baseline, themes);
+                channelTitle,
+                totalVideos,
+                analyzed.size(),
+                thinData,
+                baseline,
+                themes,
+                topVideos,
+                bottomVideos,
+                titleSignals);
     }
 
-    private static VideoMetric toMetric(VideoStats s) {
+    /** Top or bottom {@code n} videos (by the already views-sorted list) as citable summaries. */
+    private static List<ChannelAnalysis.VideoSummary> summaries(
+            List<VideoMetric> byViewsDesc, int n, boolean bottom) {
+        List<VideoMetric> slice = new ArrayList<>(byViewsDesc);
+        if (bottom) {
+            java.util.Collections.reverse(slice);
+        }
+        return slice.stream()
+                .limit(n)
+                .map(
+                        v ->
+                                new ChannelAnalysis.VideoSummary(
+                                        v.title() == null ? "" : v.title(), round(v.views()), round(v.retentionPct())))
+                .toList();
+    }
+
+    /** Common title patterns correlated with views (curiosity/number/how-why hooks). */
+    static List<ChannelAnalysis.TitleSignal> titleSignals(List<VideoMetric> analyzed) {
+        java.util.LinkedHashMap<String, java.util.function.Predicate<String>> patterns =
+                new java.util.LinkedHashMap<>();
+        patterns.put("question mark", t -> t.contains("?"));
+        patterns.put("contains a number", t -> t.matches(".*\\d+.*"));
+        patterns.put("how/why hook", t -> t.startsWith("how") || t.startsWith("why"));
+        patterns.put(
+                "curiosity/negativity",
+                t ->
+                        containsAny(
+                                t, "stop", "never", "mistake", "don't", "worst", "secret", "nobody", "truth"));
+
+        List<ChannelAnalysis.TitleSignal> signals = new ArrayList<>();
+        for (var e : patterns.entrySet()) {
+            List<VideoMetric> with = new ArrayList<>();
+            List<VideoMetric> without = new ArrayList<>();
+            for (VideoMetric v : analyzed) {
+                String t = v.title() == null ? "" : v.title().toLowerCase();
+                (e.getValue().test(t) ? with : without).add(v);
+            }
+            if (with.isEmpty() || without.isEmpty()) {
+                continue; // need both sides to make a comparison
+            }
+            double avgWith = avg(with, VideoMetric::views);
+            double avgWithout = avg(without, VideoMetric::views);
+            signals.add(
+                    new ChannelAnalysis.TitleSignal(
+                            e.getKey(),
+                            with.size(),
+                            without.size(),
+                            round(avgWith),
+                            round(avgWithout),
+                            liftPct(avgWith, avgWithout)));
+        }
+        signals.sort((a, b) -> Double.compare(Math.abs(b.liftPct()), Math.abs(a.liftPct())));
+        return signals;
+    }
+
+    private static boolean containsAny(String t, String... needles) {
+        for (String n : needles) {
+            if (t.contains(n)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static VideoMetric toMetric(Video v, VideoStats s) {
         double views = s.getViews() == null ? 0 : s.getViews();
         // avg_view_pct is stored as a 0–1 fraction; surface it as a 0–100 percentage.
         double retentionPct = s.getAvgViewPct() == null ? 0 : s.getAvgViewPct().doubleValue() * 100.0;
         double subs = s.getSubsGained() == null ? 0 : s.getSubsGained();
-        return new VideoMetric(views, retentionPct, subs);
+        return new VideoMetric(v.getTitle(), views, retentionPct, subs, v.getDurationSeconds());
     }
 
     private static double avg(

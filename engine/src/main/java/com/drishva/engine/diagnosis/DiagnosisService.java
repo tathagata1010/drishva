@@ -5,6 +5,8 @@ import com.drishva.engine.auth.CreatorRepository;
 import com.drishva.engine.llm.LlmClient;
 import com.drishva.engine.llm.LlmClient.LlmRequest;
 import com.drishva.engine.llm.LlmClient.LlmResponse;
+import com.drishva.engine.niche.NicheAnalysis;
+import com.drishva.engine.niche.NicheAnalyzer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -34,23 +36,49 @@ public class DiagnosisService {
     private static final Logger log = LoggerFactory.getLogger(DiagnosisService.class);
 
     private static final String SYSTEM =
-            "You are a YouTube channel diagnostician. You quantify the GAP between what a creator "
-                    + "believes about their channel and what their audience actually rewards. You are "
-                    + "rigorous and adversarial: every data claim must cite a concrete comparative metric "
-                    + "and consider confounders (recency, thumbnail, promotion, topic, timing). Surface "
-                    + "exactly ONE blind spot — the single most surprising, defensible gap. If the data is "
-                    + "thin, say so plainly rather than overclaim. Never invent numbers not provided. "
-                    + "Respond ONLY as JSON with this shape: {\"part1_stated\":[\"...\"],"
-                    + "\"part2_data\":[{\"claim\":\"...\",\"metric\":\"views|retention|subs\","
-                    + "\"comparison\":\"+N% vs channel average\",\"sampleSize\":<int>,"
-                    + "\"counterfactuals\":[\"...\"]}],\"blindSpot\":\"<one sentence>\","
-                    + "\"hypotheses\":[{\"statement\":\"...\",\"confidence\":0.0-1.0,\"evidence\":[\"...\"],"
-                    + "\"alternativesConsidered\":[\"...\"],\"suggestedTest\":\"...\","
+            "You are a world-class YouTube strategist writing a premium channel Diagnosis a serious "
+                    + "creator would pay thousands of dollars for. You quantify the GAP between (a) what the "
+                    + "creator BELIEVES, (b) what their OWN audience rewards, and (c) what the wider NICHE "
+                    + "rewards right now, and you make every point concrete, specific, and example-driven.\n"
+                    + "NON-NEGOTIABLE RULES FOR SPECIFICITY:\n"
+                    + "- Quote the creator's REAL video titles verbatim (from topVideos/bottomVideos) when "
+                    + "making a point — never describe a video generically.\n"
+                    + "- Cite EXACT numbers from the data (views, % lift, retention %, outlier ratios). Never "
+                    + "use vague words like 'many', 'better', or 'a lot' without a number behind them.\n"
+                    + "- Decode each niche outlier title into the SPECIFIC mechanism it uses (e.g. curiosity "
+                    + "gap, concrete number, high stakes, transformation promise, contrarian claim, emotional "
+                    + "trigger, time-bound urgency) and name the example title + channel + views that proves "
+                    + "it.\n"
+                    + "- For EVERY hypothesis, include concrete before→after title REWRITES: take one of the "
+                    + "creator's real titles and rewrite it using a decoded niche hook, with a one-line "
+                    + "rationale for why it should win.\n"
+                    + "- Be adversarial about confounders (recency, thumbnail, promotion, topic, timing) and "
+                    + "state whether each claim survives adjustment.\n"
+                    + "- Surface exactly ONE blind spot, then explain it in a detailed paragraph that cites "
+                    + "specific titles and numbers.\n"
+                    + "- NEVER invent numbers or titles not present in the data. If data is thin, say so "
+                    + "plainly instead of overclaiming.\n"
+                    + "Respond ONLY as JSON with this shape: {\"headline\":\"<punchy one-liner the creator "
+                    + "will feel>\",\"part1_stated\":[\"...\"],\"part2_data\":[{\"claim\":\"...\","
+                    + "\"metric\":\"views|retention|subs\",\"comparison\":\"+N% vs channel average\","
+                    + "\"sampleSize\":<int>,\"example\":\"Your video \\\"<real title>\\\" got <N> views "
+                    + "(<N>% vs your average)\",\"whyItMatters\":\"<specific reasoning>\","
+                    + "\"counterfactuals\":[\"...\"]}],\"nicheReality\":{\"decodedHooks\":[{\"hook\":\"...\","
+                    + "\"exampleTitle\":\"<real niche title>\",\"channel\":\"...\",\"views\":<N>,"
+                    + "\"whyItWorks\":\"...\"}],\"creatorVsNiche\":\"<compare the creator's real titles to "
+                    + "the niche's>\",\"gapsToExploit\":[\"<specific, concrete opportunity>\"]},"
+                    + "\"blindSpot\":\"<one sentence>\",\"blindSpotExplanation\":\"<detailed paragraph with "
+                    + "specific titles and numbers>\",\"hypotheses\":[{\"statement\":\"...\","
+                    + "\"confidence\":0.0-1.0,\"evidence\":[\"<concrete numbers>\"],\"exampleRewrites\":"
+                    + "[{\"before\":\"<creator's real title>\",\"after\":\"<rewrite using a decoded hook>\","
+                    + "\"rationale\":\"...\"}],\"alternativesConsidered\":[\"...\"],\"suggestedTest\":\"...\","
+                    + "\"expectedImpact\":\"<specific, quantified expectation>\","
                     + "\"predictedMetric\":\"views|retention|subs\",\"predictedValue\":<number>}]}.";
 
     private final LlmClient llmClient;
     private final ObjectMapper mapper;
     private final PerformanceAnalyzer analyzer;
+    private final NicheAnalyzer nicheAnalyzer;
     private final CreatorRepository creatorRepository;
     private final DiagnosisRepository diagnosisRepository;
     private final PredictionRepository predictionRepository;
@@ -60,6 +88,7 @@ public class DiagnosisService {
             LlmClient llmClient,
             ObjectMapper mapper,
             PerformanceAnalyzer analyzer,
+            NicheAnalyzer nicheAnalyzer,
             CreatorRepository creatorRepository,
             DiagnosisRepository diagnosisRepository,
             PredictionRepository predictionRepository,
@@ -67,6 +96,7 @@ public class DiagnosisService {
         this.llmClient = llmClient;
         this.mapper = mapper;
         this.analyzer = analyzer;
+        this.nicheAnalyzer = nicheAnalyzer;
         this.creatorRepository = creatorRepository;
         this.diagnosisRepository = diagnosisRepository;
         this.predictionRepository = predictionRepository;
@@ -89,31 +119,46 @@ public class DiagnosisService {
         Creator creator = creatorRepository.findById(creatorId).orElse(null);
         String intent = creator == null ? null : creator.getIntent();
 
-        String prompt = buildPrompt(analysis, intent);
+        NicheAnalysis niche = nicheAnalyzer.analyze(creatorId);
+
+        String prompt = buildPrompt(analysis, niche, intent);
         LlmResponse response =
-                llmClient.complete(new LlmRequest(SYSTEM, prompt, 0.3, 1400));
+                llmClient.complete(new LlmRequest(SYSTEM, prompt, 0.35, 3000));
 
         JsonNode parsed = mapper.readTree(extractJson(response.text()));
-        persist(creatorId, analysis, parsed, response.model());
+        persist(creatorId, analysis, niche, parsed, response.model());
     }
 
-    private String buildPrompt(ChannelAnalysis analysis, String intent) throws Exception {
+    private String buildPrompt(ChannelAnalysis analysis, NicheAnalysis niche, String intent)
+            throws Exception {
         ObjectNode root = mapper.createObjectNode();
         root.put(
                 "statedIntent",
                 intent == null || intent.isBlank() ? "(not provided — infer provisional identity)" : intent);
         root.set("channelAnalysis", mapper.valueToTree(analysis));
+        root.set("nicheReality", mapper.valueToTree(niche));
         if (analysis.thinData()) {
             root.put(
                     "guidance",
-                    "Data is thin. Give the strongest supportable observation and state what more data "
-                            + "would reveal. Do not fabricate.");
+                    "Channel data is thin. Give the strongest supportable observation and state what more "
+                            + "data would reveal. Do not fabricate.");
         }
-        return "Diagnose this channel. Use ONLY the numbers provided.\n"
+        if (niche.sampleSize() == 0) {
+            root.put("nicheGuidance", "No niche data available — base the diagnosis on the channel only.");
+        }
+        return "Diagnose this channel. Use ONLY the numbers and titles provided — quote the "
+                + "creator's real video titles verbatim and cite exact figures. Decode the niche outlier "
+                + "titles into specific hooks, compare them to the creator's own titles, and give concrete "
+                + "before/after title rewrites. Be detailed and specific; generic advice is unacceptable.\n"
                 + mapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
     }
 
-    private void persist(UUID creatorId, ChannelAnalysis analysis, JsonNode parsed, String model)
+    private void persist(
+            UUID creatorId,
+            ChannelAnalysis analysis,
+            NicheAnalysis niche,
+            JsonNode parsed,
+            String model)
             throws Exception {
         int version =
                 diagnosisRepository
@@ -121,9 +166,10 @@ public class DiagnosisService {
                         .map(d -> d.getVersion() + 1)
                         .orElse(1);
 
-        // Store a self-contained artifact: deterministic evidence + the model's narration.
+        // Store a self-contained artifact: deterministic evidence (own + niche) + the model's narration.
         ObjectNode body = mapper.createObjectNode();
         body.set("evidence", mapper.valueToTree(analysis));
+        body.set("nicheEvidence", mapper.valueToTree(niche));
         body.set("diagnosis", parsed);
         body.put("model", model);
 
@@ -151,11 +197,12 @@ public class DiagnosisService {
         }
 
         log.info(
-                "Stored diagnosis v{} for creator {} ({} hypotheses, {} themes analyzed)",
+                "Stored diagnosis v{} for creator {} ({} hypotheses, {} themes, {} niche videos)",
                 version,
                 creatorId,
                 recorded,
-                analysis.themes().size());
+                analysis.themes().size(),
+                niche.sampleSize());
     }
 
     /** Tolerate models that wrap JSON in markdown fences or surrounding prose. */

@@ -11,13 +11,18 @@ import org.junit.jupiter.api.Test;
 
 class PerformanceAnalyzerTest {
 
+    /** Metric with an irrelevant title (most tests only care about the numbers). */
+    private static VideoMetric vm(double views, double retention, double subs) {
+        return new VideoMetric("untitled", views, retention, subs, null);
+    }
+
     @Test
     void computesThemeLiftVersusChannelBaseline() {
         // Channel: 4 videos, average views = (100 + 300 + 50 + 150) / 4 = 150.
-        VideoMetric career1 = new VideoMetric(300, 60, 20);
-        VideoMetric career2 = new VideoMetric(150, 50, 10);
-        VideoMetric investing1 = new VideoMetric(100, 40, 5);
-        VideoMetric investing2 = new VideoMetric(50, 30, 1);
+        VideoMetric career1 = vm(300, 60, 20);
+        VideoMetric career2 = vm(150, 50, 10);
+        VideoMetric investing1 = vm(100, 40, 5);
+        VideoMetric investing2 = vm(50, 30, 1);
         List<VideoMetric> all = List.of(career1, career2, investing1, investing2);
         Map<String, List<VideoMetric>> byTheme =
                 Map.of(
@@ -38,9 +43,9 @@ class PerformanceAnalyzerTest {
 
     @Test
     void suppressesThemesBelowMinSample() {
-        VideoMetric a1 = new VideoMetric(100, 40, 5);
-        VideoMetric a2 = new VideoMetric(200, 50, 10);
-        VideoMetric rare = new VideoMetric(999, 90, 99);
+        VideoMetric a1 = vm(100, 40, 5);
+        VideoMetric a2 = vm(200, 50, 10);
+        VideoMetric rare = vm(999, 90, 99);
         Map<String, List<VideoMetric>> byTheme =
                 Map.of(
                         "common", List.of(a1, a2),
@@ -62,15 +67,15 @@ class PerformanceAnalyzerTest {
 
     @Test
     void leadsWithTheMostDivergentTheme() {
-        VideoMetric huge1 = new VideoMetric(1000, 50, 10);
-        VideoMetric huge2 = new VideoMetric(1000, 50, 10);
-        VideoMetric near1 = new VideoMetric(600, 50, 10);
-        VideoMetric near2 = new VideoMetric(600, 50, 10);
+        VideoMetric huge1 = vm(1000, 50, 10);
+        VideoMetric huge2 = vm(1000, 50, 10);
+        VideoMetric near1 = vm(600, 50, 10);
+        VideoMetric near2 = vm(600, 50, 10);
         // Untagged background videos pull the baseline down so the two themes aren't symmetric.
-        VideoMetric bg1 = new VideoMetric(100, 50, 10);
-        VideoMetric bg2 = new VideoMetric(100, 50, 10);
-        VideoMetric bg3 = new VideoMetric(100, 50, 10);
-        VideoMetric bg4 = new VideoMetric(100, 50, 10);
+        VideoMetric bg1 = vm(100, 50, 10);
+        VideoMetric bg2 = vm(100, 50, 10);
+        VideoMetric bg3 = vm(100, 50, 10);
+        VideoMetric bg4 = vm(100, 50, 10);
         List<VideoMetric> all =
                 List.of(huge1, huge2, near1, near2, bg1, bg2, bg3, bg4); // baseline avg = 450
         Map<String, List<VideoMetric>> byTheme =
@@ -80,5 +85,27 @@ class PerformanceAnalyzerTest {
 
         // huge: +122% vs baseline; near: +33% → huge leads.
         assertEquals("huge", a.themes().get(0).label());
+    }
+
+    @Test
+    void reportsTopVideosAndTitleSignals() {
+        VideoMetric q1 = new VideoMetric("Why nobody talks about this?", 1000, 50, 10, null);
+        VideoMetric q2 = new VideoMetric("How I did it?", 800, 50, 10, null);
+        VideoMetric plain1 = new VideoMetric("My weekly update", 100, 50, 10, null);
+        VideoMetric plain2 = new VideoMetric("Some thoughts", 100, 50, 10, null);
+        List<VideoMetric> all = List.of(q1, q2, plain1, plain2);
+
+        ChannelAnalysis a = PerformanceAnalyzer.compute("Test", 4, all, Map.of(), 2);
+
+        // Best performer surfaces first.
+        assertEquals("Why nobody talks about this?", a.topVideos().get(0).title());
+        // Question-mark titles (avg 900) vastly outperform non-question titles (avg 100).
+        ChannelAnalysis.TitleSignal q =
+                a.titleSignals().stream()
+                        .filter(s -> s.pattern().equals("question mark"))
+                        .findFirst()
+                        .orElseThrow();
+        assertTrue(q.liftPct() > 0);
+        assertEquals(900.0, q.avgViewsWith(), 0.001);
     }
 }
