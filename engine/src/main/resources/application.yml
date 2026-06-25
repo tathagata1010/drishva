@@ -67,6 +67,11 @@ drishva:
     min-confidence: ${TAXONOMY_MIN_CONFIDENCE:0.5}
     # Videos classified per LLM call (1 request per batch) to cut latency/quota at scale.
     batch-size: ${TAXONOMY_BATCH_SIZE:20}
+  diagnosis:
+    # A theme needs at least this many videos before it can back a Diagnosis claim.
+    min-sample: ${DIAGNOSIS_MIN_SAMPLE:2}
+    # Theme tags below this confidence are ignored when correlating performance.
+    min-confidence: ${DIAGNOSIS_MIN_CONFIDENCE:0.5}
   workflow:
     poll-ms: ${WORKFLOW_POLL_MS:5000}
     batch-size: ${WORKFLOW_BATCH_SIZE:5}

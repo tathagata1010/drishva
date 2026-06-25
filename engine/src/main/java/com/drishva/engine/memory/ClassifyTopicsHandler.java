@@ -2,6 +2,7 @@ package com.drishva.engine.memory;
 
 import com.drishva.engine.workflow.Job;
 import com.drishva.engine.workflow.JobHandler;
+import com.drishva.engine.workflow.JobService;
 import com.drishva.engine.workflow.JobType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,10 +14,13 @@ import org.springframework.stereotype.Component;
 public class ClassifyTopicsHandler implements JobHandler {
 
     private final TaxonomyService taxonomyService;
+    private final JobService jobService;
     private final ObjectMapper mapper;
 
-    public ClassifyTopicsHandler(TaxonomyService taxonomyService, ObjectMapper mapper) {
+    public ClassifyTopicsHandler(
+            TaxonomyService taxonomyService, JobService jobService, ObjectMapper mapper) {
         this.taxonomyService = taxonomyService;
+        this.jobService = jobService;
         this.mapper = mapper;
     }
 
@@ -30,5 +34,8 @@ public class ClassifyTopicsHandler implements JobHandler {
         JsonNode payload = mapper.readTree(job.getPayload());
         UUID creatorId = UUID.fromString(payload.path("creatorId").asText());
         taxonomyService.classifyCreator(creatorId);
+
+        // Final step in the onboarding workflow: turn the taxonomy + analytics into a Diagnosis.
+        jobService.enqueue(JobType.GENERATE_DIAGNOSIS, "{\"creatorId\":\"" + creatorId + "\"}");
     }
 }
