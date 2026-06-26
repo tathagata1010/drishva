@@ -52,9 +52,18 @@ management:
 
 drishva:
   # LLM provider is swappable behind the LlmClient port. 'noop' boots without external keys;
-  # 'gemini' uses Google's Generative Language API.
+  # 'groq'/'nvidia'/'gemini' use a single provider; 'multi' is a fallback chain across all of them.
   llm:
     provider: ${LLM_PROVIDER:noop}
+    # provider=multi tries these in order, failing over on error (best model first).
+    multi:
+      order: ${LLM_MULTI_ORDER:groq,nvidia,gemini}
+    groq:
+      api-key: ${GROQ_API_KEY:}
+      base-url: ${GROQ_BASE_URL:https://api.groq.com/openai/v1}
+      # llama-3.3-70b-versatile fits the free-tier token-per-minute limit; gpt-oss-120b is stronger
+      # but needs a paid tier (higher TPM). Override with GROQ_MODEL.
+      model: ${GROQ_MODEL:llama-3.3-70b-versatile}
     nvidia:
       api-key: ${NVIDIA_API_KEY:}
       base-url: ${NVIDIA_BASE_URL:https://integrate.api.nvidia.com/v1}
@@ -72,6 +81,26 @@ drishva:
     min-sample: ${DIAGNOSIS_MIN_SAMPLE:2}
     # Theme tags below this confidence are ignored when correlating performance.
     min-confidence: ${DIAGNOSIS_MIN_CONFIDENCE:0.5}
+    content:
+      # How many creator/niche videos' actual content (description + transcript) feed the diagnosis.
+      creator-videos: ${DIAGNOSIS_CONTENT_CREATOR_VIDEOS:4}
+      niche-videos: ${DIAGNOSIS_CONTENT_NICHE_VIDEOS:5}
+      transcript-excerpt-chars: ${DIAGNOSIS_CONTENT_TRANSCRIPT_CHARS:700}
+      description-excerpt-chars: ${DIAGNOSIS_CONTENT_DESCRIPTION_CHARS:300}
+  niche:
+    enabled: ${NICHE_ENABLED:true}
+    max-queries: ${NICHE_MAX_QUERIES:3}
+    per-query: ${NICHE_PER_QUERY:10}
+    seed-videos: ${NICHE_SEED_VIDEOS:10}
+    top-outliers: ${NICHE_TOP_OUTLIERS:8}
+  content:
+    # Transcript fetch via the public watch-page feed. Currently OFF by default: YouTube's
+    # proof-of-origin (botguard) protection returns empty timed-text for server-side requests, so it
+    # yields nothing while costing a ~1MB page fetch per video. The plumbing is ready — flip this on
+    # once a working source exists (transcript provider API or a headless/botguard token path).
+    transcripts-enabled: ${CONTENT_TRANSCRIPTS_ENABLED:false}
+    max-creator-videos: ${CONTENT_MAX_CREATOR_VIDEOS:15}
+    max-niche-videos: ${CONTENT_MAX_NICHE_VIDEOS:6}
   workflow:
     poll-ms: ${WORKFLOW_POLL_MS:5000}
     batch-size: ${WORKFLOW_BATCH_SIZE:5}

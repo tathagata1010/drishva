@@ -81,8 +81,8 @@ public class NicheIngestionService {
         // videoId → (source, query) — first source wins so a search hit isn't overwritten by a seed.
         Map<String, String[]> discovered = new LinkedHashMap<>();
 
-        // 1) Search the creator's own themes.
-        for (String query : themeQueries(creatorId)) {
+        // 1) Search the creator's intent + themes for same-intent successful videos.
+        for (String query : discoveryQueries(creator, creatorId)) {
             try {
                 for (String id : searchClient.searchVideoIds(accessToken, query, perQuery)) {
                     discovered.putIfAbsent(id, new String[] {"search", query});
@@ -137,6 +137,7 @@ public class NicheIngestionService {
             nv.setChannelId(d.channelId());
             nv.setChannelTitle(d.channelTitle());
             nv.setTitle(d.title());
+            nv.setDescription(d.description());
             nv.setPublishedAt(d.publishedAt());
             nv.setDurationSeconds(d.durationSeconds());
             nv.setViews(d.views());
@@ -156,25 +157,40 @@ public class NicheIngestionService {
                 Math.round(median));
     }
 
-    /** Up to {@code maxQueries} theme labels to search; falls back to the channel title. */
-    private List<String> themeQueries(UUID creatorId) {
-        List<String> queries = new ArrayList<>();
+    /**
+     * Search queries that target the creator's INTENT (stated identity) plus their top themes, so the
+     * niche videos we pull are same-intent successes. Falls back to the channel title.
+     */
+    private List<String> discoveryQueries(Creator creator, UUID creatorId) {
+        java.util.LinkedHashSet<String> queries = new java.util.LinkedHashSet<>();
+
+        // Intent-derived query (e.g. "a personal-finance and investing educator").
+        if (creator != null && creator.getIntent() != null && !creator.getIntent().isBlank()) {
+            try {
+                JsonNode intent = mapper.readTree(creator.getIntent());
+                addIfText(queries, intent.path("identity"));
+                addIfText(queries, intent.path("audienceBelief"));
+            } catch (Exception e) {
+                log.debug("Could not parse intent for queries: {}", e.toString());
+            }
+        }
+
         for (Topic t : topicRepository.findByCreatorId(creatorId)) {
             if (t.getLabel() != null && !t.getLabel().isBlank()) {
                 queries.add(t.getLabel());
-                if (queries.size() >= maxQueries) {
-                    break;
-                }
             }
         }
-        if (queries.isEmpty()) {
-            creatorRepository
-                    .findById(creatorId)
-                    .map(Creator::getChannelTitle)
-                    .filter(s -> s != null && !s.isBlank())
-                    .ifPresent(queries::add);
+        if (queries.isEmpty() && creator != null && creator.getChannelTitle() != null) {
+            queries.add(creator.getChannelTitle());
         }
-        return queries;
+        return queries.stream().limit(maxQueries).toList();
+    }
+
+    private static void addIfText(java.util.Collection<String> into, JsonNode node) {
+        String v = node.asText(null);
+        if (v != null && !v.isBlank()) {
+            into.add(v.replaceAll("^(a|an|the)\\s+", "").trim());
+        }
     }
 
     /** Competitor channel references from the intent JSON ({@code competitorSeeds: [...]}). */
