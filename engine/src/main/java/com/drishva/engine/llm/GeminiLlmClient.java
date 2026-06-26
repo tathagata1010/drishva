@@ -6,20 +6,15 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
-import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /**
  * Google Gemini implementation of {@link LlmClient} (Generative Language API).
  *
- * <p>Active when {@code drishva.llm.provider=gemini}. Requests JSON output, which suits structured
- * tasks like theme classification. The API key comes from env / Secret Manager, never committed.
+ * <p>Requests JSON output, which suits structured tasks like theme classification. Instantiated by
+ * {@code LlmConfig}; the API key comes from env / Secret Manager, never committed.
  */
-@Component
-@ConditionalOnProperty(name = "drishva.llm.provider", havingValue = "gemini")
 public class GeminiLlmClient implements LlmClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiLlmClient.class);
@@ -30,15 +25,12 @@ public class GeminiLlmClient implements LlmClient {
     private final String apiKey;
     private final String model;
 
-    public GeminiLlmClient(
-            ObjectMapper mapper,
-            @Value("${drishva.llm.gemini.api-key:}") String apiKey,
-            @Value("${drishva.llm.gemini.model:gemini-2.0-flash}") String model) {
+    public GeminiLlmClient(ObjectMapper mapper, String apiKey, String model) {
         this.restClient = RestClient.builder().baseUrl(BASE).build();
         this.mapper = mapper;
         this.apiKey = apiKey;
         this.model = model;
-        log.info("Gemini LLM client active (model={})", model);
+        log.info("Gemini LLM client ready (model={})", model);
     }
 
     @Override

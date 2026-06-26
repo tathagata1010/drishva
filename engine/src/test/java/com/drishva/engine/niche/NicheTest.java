@@ -58,6 +58,6 @@ class NicheTest {
     }
 
     private static NicheVideoData nv(Long views) {
-        return new NicheVideoData("id", "ch", "Channel", "title", null, null, views, null, null);
+        return new NicheVideoData("id", "ch", "Channel", "title", null, null, views, null, null, null);
     }
 }

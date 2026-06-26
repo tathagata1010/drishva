@@ -51,6 +51,13 @@ public class NicheVideo {
 
     private String title;
 
+    @Column(columnDefinition = "text")
+    private String description;
+
+    /** Best-effort transcript of the spoken content (public captions). Null when unavailable. */
+    @Column(columnDefinition = "text")
+    private String transcript;
+
     @Column(name = "published_at")
     private Instant publishedAt;
 

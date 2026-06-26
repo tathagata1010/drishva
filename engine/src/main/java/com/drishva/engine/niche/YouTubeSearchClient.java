@@ -153,6 +153,7 @@ public class YouTubeSearchClient {
         String channelId = textOrNull(snippet, "channelId");
         String channelTitle = textOrNull(snippet, "channelTitle");
         String title = textOrNull(snippet, "title");
+        String description = textOrNull(snippet, "description");
         Instant publishedAt = parseInstant(textOrNull(snippet, "publishedAt"));
         Integer duration = parseDuration(item.path("contentDetails").path("duration").asText(null));
         return new NicheVideoData(
@@ -164,7 +165,8 @@ public class YouTubeSearchClient {
                 duration,
                 parseLong(stats, "viewCount"),
                 parseLong(stats, "likeCount"),
-                parseLong(stats, "commentCount"));
+                parseLong(stats, "commentCount"),
+                description);
     }
 
     private static Long parseLong(JsonNode node, String field) {
@@ -216,5 +218,6 @@ public class YouTubeSearchClient {
             Integer durationSeconds,
             Long views,
             Long likes,
-            Long comments) {}
+            Long comments,
+            String description) {}
 }

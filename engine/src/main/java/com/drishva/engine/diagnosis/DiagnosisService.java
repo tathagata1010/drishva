@@ -2,15 +2,24 @@ package com.drishva.engine.diagnosis;
 
 import com.drishva.engine.auth.Creator;
 import com.drishva.engine.auth.CreatorRepository;
+import com.drishva.engine.ingestion.Video;
+import com.drishva.engine.ingestion.VideoRepository;
+import com.drishva.engine.ingestion.VideoStats;
+import com.drishva.engine.ingestion.VideoStatsRepository;
 import com.drishva.engine.llm.LlmClient;
 import com.drishva.engine.llm.LlmClient.LlmRequest;
 import com.drishva.engine.llm.LlmClient.LlmResponse;
 import com.drishva.engine.niche.NicheAnalysis;
 import com.drishva.engine.niche.NicheAnalyzer;
+import com.drishva.engine.niche.NicheVideo;
+import com.drishva.engine.niche.NicheVideoRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
+import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,6 +65,11 @@ public class DiagnosisService {
                     + "state whether each claim survives adjustment.\n"
                     + "- Surface exactly ONE blind spot, then explain it in a detailed paragraph that cites "
                     + "specific titles and numbers.\n"
+                    + "- Read deepContent: the descriptions and transcript excerpts of the creator's "
+                    + "videos AND the niche outliers. Analyse the ACTUAL content — opening hook (first "
+                    + "lines), structure, pacing, specificity, storytelling — not just the title. Reference "
+                    + "SEVERAL specific same-intent successful videos by title + channel + views and explain "
+                    + "what their content does that the creator's does not.\n"
                     + "- NEVER invent numbers or titles not present in the data. If data is thin, say so "
                     + "plainly instead of overclaiming.\n"
                     + "Respond ONLY as JSON with this shape: {\"headline\":\"<punchy one-liner the creator "
@@ -67,6 +81,11 @@ public class DiagnosisService {
                     + "\"exampleTitle\":\"<real niche title>\",\"channel\":\"...\",\"views\":<N>,"
                     + "\"whyItWorks\":\"...\"}],\"creatorVsNiche\":\"<compare the creator's real titles to "
                     + "the niche's>\",\"gapsToExploit\":[\"<specific, concrete opportunity>\"]},"
+                    + "\"contentInsights\":{\"creatorContentPatterns\":[\"<what the creator's "
+                    + "transcripts/openings actually do>\"],\"nicheContentPatterns\":[\"<what winning "
+                    + "same-intent videos do in their first lines/structure>\"],\"openingHookComparison\":"
+                    + "\"<compare the creator's opening lines to the outliers'>\",\"whatToBorrow\":"
+                    + "[\"<specific content moves to adopt>\"]},"
                     + "\"blindSpot\":\"<one sentence>\",\"blindSpotExplanation\":\"<detailed paragraph with "
                     + "specific titles and numbers>\",\"hypotheses\":[{\"statement\":\"...\","
                     + "\"confidence\":0.0-1.0,\"evidence\":[\"<concrete numbers>\"],\"exampleRewrites\":"
@@ -80,9 +99,16 @@ public class DiagnosisService {
     private final PerformanceAnalyzer analyzer;
     private final NicheAnalyzer nicheAnalyzer;
     private final CreatorRepository creatorRepository;
+    private final VideoRepository videoRepository;
+    private final VideoStatsRepository statsRepository;
+    private final NicheVideoRepository nicheVideoRepository;
     private final DiagnosisRepository diagnosisRepository;
     private final PredictionRepository predictionRepository;
     private final String provider;
+    private final int creatorContentVideos;
+    private final int nicheContentVideos;
+    private final int transcriptExcerptChars;
+    private final int descriptionExcerptChars;
 
     public DiagnosisService(
             LlmClient llmClient,
@@ -90,17 +116,32 @@ public class DiagnosisService {
             PerformanceAnalyzer analyzer,
             NicheAnalyzer nicheAnalyzer,
             CreatorRepository creatorRepository,
+            VideoRepository videoRepository,
+            VideoStatsRepository statsRepository,
+            NicheVideoRepository nicheVideoRepository,
             DiagnosisRepository diagnosisRepository,
             PredictionRepository predictionRepository,
-            @Value("${drishva.llm.provider:noop}") String provider) {
+            @Value("${drishva.llm.provider:noop}") String provider,
+            @Value("${drishva.diagnosis.content.creator-videos:4}") int creatorContentVideos,
+            @Value("${drishva.diagnosis.content.niche-videos:5}") int nicheContentVideos,
+            @Value("${drishva.diagnosis.content.transcript-excerpt-chars:700}") int transcriptExcerptChars,
+            @Value("${drishva.diagnosis.content.description-excerpt-chars:300}")
+                    int descriptionExcerptChars) {
         this.llmClient = llmClient;
         this.mapper = mapper;
         this.analyzer = analyzer;
         this.nicheAnalyzer = nicheAnalyzer;
         this.creatorRepository = creatorRepository;
+        this.videoRepository = videoRepository;
+        this.statsRepository = statsRepository;
+        this.nicheVideoRepository = nicheVideoRepository;
         this.diagnosisRepository = diagnosisRepository;
         this.predictionRepository = predictionRepository;
         this.provider = provider;
+        this.creatorContentVideos = creatorContentVideos;
+        this.nicheContentVideos = nicheContentVideos;
+        this.transcriptExcerptChars = transcriptExcerptChars;
+        this.descriptionExcerptChars = descriptionExcerptChars;
     }
 
     /** Produce and store one Diagnosis for the creator. No-op when prerequisites are missing. */
@@ -120,16 +161,18 @@ public class DiagnosisService {
         String intent = creator == null ? null : creator.getIntent();
 
         NicheAnalysis niche = nicheAnalyzer.analyze(creatorId);
+        ObjectNode deepContent = buildDeepContent(creatorId);
 
-        String prompt = buildPrompt(analysis, niche, intent);
+        String prompt = buildPrompt(analysis, niche, deepContent, intent);
         LlmResponse response =
-                llmClient.complete(new LlmRequest(SYSTEM, prompt, 0.35, 3000));
+                llmClient.complete(new LlmRequest(SYSTEM, prompt, 0.35, 4000));
 
         JsonNode parsed = mapper.readTree(extractJson(response.text()));
-        persist(creatorId, analysis, niche, parsed, response.model());
+        persist(creatorId, analysis, niche, deepContent, parsed, response.model());
     }
 
-    private String buildPrompt(ChannelAnalysis analysis, NicheAnalysis niche, String intent)
+    private String buildPrompt(
+            ChannelAnalysis analysis, NicheAnalysis niche, ObjectNode deepContent, String intent)
             throws Exception {
         ObjectNode root = mapper.createObjectNode();
         root.put(
@@ -137,6 +180,7 @@ public class DiagnosisService {
                 intent == null || intent.isBlank() ? "(not provided — infer provisional identity)" : intent);
         root.set("channelAnalysis", mapper.valueToTree(analysis));
         root.set("nicheReality", mapper.valueToTree(niche));
+        root.set("deepContent", deepContent);
         if (analysis.thinData()) {
             root.put(
                     "guidance",
@@ -146,17 +190,81 @@ public class DiagnosisService {
         if (niche.sampleSize() == 0) {
             root.put("nicheGuidance", "No niche data available — base the diagnosis on the channel only.");
         }
-        return "Diagnose this channel. Use ONLY the numbers and titles provided — quote the "
-                + "creator's real video titles verbatim and cite exact figures. Decode the niche outlier "
-                + "titles into specific hooks, compare them to the creator's own titles, and give concrete "
-                + "before/after title rewrites. Be detailed and specific; generic advice is unacceptable.\n"
+        return "Diagnose this channel. Use ONLY the numbers, titles and content provided. Read the "
+                + "deepContent transcripts/descriptions and analyse the ACTUAL hooks, opening lines, "
+                + "structure and substance. Reference several specific same-intent successful videos by "
+                + "title + channel + views and explain precisely what they do that the creator does not. "
+                + "Give concrete before/after rewrites. Generic advice is unacceptable.\n"
                 + mapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
+    }
+
+    /**
+     * Assembles the actual content (descriptions + transcript excerpts) of the creator's best videos
+     * and the top niche outliers — the substance the model reasons over beyond titles/metrics.
+     */
+    private ObjectNode buildDeepContent(UUID creatorId) {
+        ObjectNode dc = mapper.createObjectNode();
+
+        // Creator's videos, richest-performing first.
+        List<Video> videos = videoRepository.findByCreatorId(creatorId);
+        record Ranked(Video v, long views, double retentionPct) {}
+        List<Ranked> ranked = new java.util.ArrayList<>();
+        for (Video v : videos) {
+            VideoStats s = statsRepository.findFirstByVideoIdOrderByCapturedAtDesc(v.getId()).orElse(null);
+            long views = s == null || s.getViews() == null ? 0 : s.getViews();
+            double ret =
+                    s == null || s.getAvgViewPct() == null ? 0 : s.getAvgViewPct().doubleValue() * 100.0;
+            ranked.add(new Ranked(v, views, ret));
+        }
+        ranked.sort(Comparator.comparingLong(Ranked::views).reversed());
+
+        ArrayNode creatorArr = dc.putArray("creatorVideos");
+        ranked.stream()
+                .limit(creatorContentVideos)
+                .forEach(
+                        r -> {
+                            ObjectNode o = creatorArr.addObject();
+                            o.put("title", r.v().getTitle());
+                            o.put("views", r.views());
+                            o.put("retentionPct", Math.round(r.retentionPct() * 100.0) / 100.0);
+                            o.put("description", truncate(r.v().getDescription(), descriptionExcerptChars));
+                            o.put("transcriptExcerpt", truncate(r.v().getTranscript(), transcriptExcerptChars));
+                        });
+
+        // Top niche outliers with their actual content.
+        ArrayNode nicheArr = dc.putArray("nicheVideos");
+        nicheVideoRepository.findByCreatorId(creatorId).stream()
+                .filter(n -> n.getViews() != null)
+                .sorted(Comparator.comparingLong(NicheVideo::getViews).reversed())
+                .limit(nicheContentVideos)
+                .forEach(
+                        n -> {
+                            ObjectNode o = nicheArr.addObject();
+                            o.put("title", n.getTitle());
+                            o.put("channel", n.getChannelTitle());
+                            o.put("views", n.getViews());
+                            o.put(
+                                    "outlierRatio",
+                                    n.getOutlierRatio() == null ? 0 : n.getOutlierRatio().doubleValue());
+                            o.put("description", truncate(n.getDescription(), descriptionExcerptChars));
+                            o.put("transcriptExcerpt", truncate(n.getTranscript(), transcriptExcerptChars));
+                        });
+        return dc;
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null || s.isBlank()) {
+            return "";
+        }
+        String t = s.strip();
+        return t.length() <= max ? t : t.substring(0, max) + "…";
     }
 
     private void persist(
             UUID creatorId,
             ChannelAnalysis analysis,
             NicheAnalysis niche,
+            ObjectNode deepContent,
             JsonNode parsed,
             String model)
             throws Exception {
@@ -166,10 +274,11 @@ public class DiagnosisService {
                         .map(d -> d.getVersion() + 1)
                         .orElse(1);
 
-        // Store a self-contained artifact: deterministic evidence (own + niche) + the model's narration.
+        // Store a self-contained artifact: deterministic evidence (own + niche + content) + narration.
         ObjectNode body = mapper.createObjectNode();
         body.set("evidence", mapper.valueToTree(analysis));
         body.set("nicheEvidence", mapper.valueToTree(niche));
+        body.set("deepContent", deepContent);
         body.set("diagnosis", parsed);
         body.put("model", model);
 

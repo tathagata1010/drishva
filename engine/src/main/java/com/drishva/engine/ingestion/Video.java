@@ -53,6 +53,15 @@ public class Video {
     @Column(columnDefinition = "jsonb")
     private String raw;
 
+    /** Best-effort transcript of the spoken content (public captions). Null when unavailable. */
+    @Column(columnDefinition = "text")
+    private String transcript;
+
+    /** Timestamped transcript chunks [{start,end,text}] as JSON, for retention/topic-time analysis. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "transcript_chunks", columnDefinition = "jsonb")
+    private String transcriptChunks;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 }
