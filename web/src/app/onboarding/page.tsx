@@ -22,6 +22,7 @@ type Status =
 export default function Onboarding() {
   const [session, setSession] = useState<Session | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const [diagnosisReady, setDiagnosisReady] = useState(false);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -44,6 +45,25 @@ export default function Onboarding() {
     };
     tick();
     const id = setInterval(tick, 3000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  // Poll for the diagnosis; once ready, surface a CTA into the report.
+  useEffect(() => {
+    let active = true;
+    const tick = () => {
+      fetch(`${ENGINE_URL}/api/diagnosis`, { credentials: "include" })
+        .then((res) => res.json())
+        .then((data: { ready?: boolean }) => {
+          if (active && data.ready) setDiagnosisReady(true);
+        })
+        .catch(() => {});
+    };
+    tick();
+    const id = setInterval(tick, 4000);
     return () => {
       active = false;
       clearInterval(id);
@@ -82,9 +102,18 @@ export default function Onboarding() {
               <p className="mt-2 text-[var(--accent-2)]">
                 {(status as { videoCount: number }).videoCount} videos imported
               </p>
-              <p className="mt-3 text-sm text-[var(--muted)]">
-                We&apos;re pulling your videos and analytics to build your first diagnosis…
-              </p>
+              {diagnosisReady ? (
+                <a
+                  href="/diagnosis"
+                  className="mt-4 inline-block rounded-full bg-[var(--accent)] px-6 py-3 text-sm font-medium text-white transition-transform hover:scale-[1.03]"
+                >
+                  View your diagnosis →
+                </a>
+              ) : (
+                <p className="mt-3 text-sm text-[var(--muted)]">
+                  We&apos;re pulling your videos and analytics to build your first diagnosis…
+                </p>
+              )}
             </div>
           ) : (
             <p className="mt-4 text-[var(--muted)]">
