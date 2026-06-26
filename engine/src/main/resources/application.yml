@@ -36,6 +36,8 @@ spring:
               - profile
               - https://www.googleapis.com/auth/youtube.readonly
               - https://www.googleapis.com/auth/yt-analytics.readonly
+              # force-ssl is required to list + download a creator's own caption tracks (transcripts).
+              - https://www.googleapis.com/auth/youtube.force-ssl
             redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
 
 server:
@@ -94,11 +96,9 @@ drishva:
     seed-videos: ${NICHE_SEED_VIDEOS:10}
     top-outliers: ${NICHE_TOP_OUTLIERS:8}
   content:
-    # Transcript fetch via the public watch-page feed. Currently OFF by default: YouTube's
-    # proof-of-origin (botguard) protection returns empty timed-text for server-side requests, so it
-    # yields nothing while costing a ~1MB page fetch per video. The plumbing is ready — flip this on
-    # once a working source exists (transcript provider API or a headless/botguard token path).
-    transcripts-enabled: ${CONTENT_TRANSCRIPTS_ENABLED:false}
+    # Official YouTube Captions API for the creator's OWN videos (needs youtube.force-ssl). Robust
+    # and timestamped; competitor videos are not downloadable by API so they stay description-level.
+    transcripts-enabled: ${CONTENT_TRANSCRIPTS_ENABLED:true}
     max-creator-videos: ${CONTENT_MAX_CREATOR_VIDEOS:15}
     max-niche-videos: ${CONTENT_MAX_NICHE_VIDEOS:6}
   workflow:
