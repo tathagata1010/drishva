@@ -55,6 +55,6 @@ public class DiagnosisController {
                 "version", diagnosis.getVersion(),
                 "blindSpot", diagnosis.getBlindSpot() == null ? "" : diagnosis.getBlindSpot(),
                 "generatedAt", diagnosis.getGeneratedAt().toString(),
-                "body", mapper.readTree(diagnosis.getBody()));
+                "body", mapper.readValue(diagnosis.getBody(), Object.class));
     }
 }
